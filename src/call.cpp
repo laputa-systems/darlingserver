@@ -2227,6 +2227,23 @@ void DarlingServer::Call::ProcThreadInfo::processCall() {
 				break;
 			}
 		}
+		if (code != 0) {
+			// PROC_PIDLISTTHREADS lists the Linux thread IDs, and callers pair that list with
+			// PROC_PIDTHREADINFO or PROC_PIDTHREADID64INFO (xsh blocked_in_poll). Accept a
+			// Linux tid as the key in either flavor: the thread was already found above, so
+			// look it up by its darlingserver NSID (thread_id).
+			for (const auto& candidate : (*target)->threads()) {
+				if (static_cast<uint64_t>(static_cast<int64_t>(candidate->_tid)) != _body.thread) {
+					continue;
+				}
+				std::unique_ptr<dtape_thread_t, decltype(&dtape_thread_release)> dtapeThread(
+					candidate->retainDuctTapeThread(), dtape_thread_release);
+				if (dtapeThread && dtape_thread_user_info(dtapeThread.get(), candidate->_nstid, true, &info)) {
+					code = 0;
+					break;
+				}
+			}
+		}
 		if (code == 0 && !process->writeMemory((uintptr_t)_body.name, info.name, sizeof(info.name), &code)) {
 			code = -code;
 		}

@@ -105,6 +105,8 @@ namespace DarlingServer {
 		using Lifetime = int;
 #endif
 		Process(ID id, NSID nsid, Architecture architecture, Lifetime pipe = -1, bool forkChild = false, NSID forkParentNSID = 0);
+		// the constructor clears a recycled pid's waitid exit status (src/process.cpp)
+		static void forgetExitStatus(NSID) {}
 	};
 
 	static struct {

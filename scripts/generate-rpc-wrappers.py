@@ -1382,6 +1382,23 @@ calls = [
 		('priority', 'int32_t'),
 		('max_priority', 'int32_t'),
 	]),
+
+	# The full Darwin exit status the calling process is about to exit with, as waitid(2) reports it in si_status
+	# (XNU keeps the low 24 bits; Linux exit(2) keeps only the low 8). Kept for the parent's waitid(2), or until a
+	# new process takes the pid. Only sent when the status differs beyond the low 8 bits. Appended so existing call
+	# numbers stay stable.
+	('set_exit_status', [
+		('exit_status', 'int32_t'),
+	], []),
+
+	# For waitid(): the full exit status of the child `pid` that set_exit_status reported, if any. Appended so
+	# existing call numbers stay stable.
+	('get_exit_status', [
+		('pid', 'int32_t'),
+	], [
+		('known', 'bool'),
+		('status', 'int32_t'),
+	]),
 ]
 
 ALLOWED_PRIVATE_TYPES = [

@@ -58,6 +58,11 @@ DarlingServer::Process::Process(ID id, NSID nsid, Architecture architecture, FD 
 	_spawnPortsEligible(forkChild),
 	_architecture(architecture)
 {
+	if (_nspid > 0) {
+		// a new process with this pid: the exit status its predecessor may have left for waitid(2) is stale now
+		forgetExitStatus(_nspid);
+	}
+
 	FD pidfd(pipe.fd() >= 0 ? pipe.extract() : syscall(SYS_pidfd_open, _pid, 0));
 	if (pidfd.fd() < 0) {
 		throw std::system_error(errno, std::generic_category(), "Failed to open pidfd for process");
@@ -1523,6 +1528,31 @@ std::optional<int> DarlingServer::Process::takeTraceeStatus(NSID nsid, const std
 	auto status = entry->second.status;
 	traceeStatuses.erase(entry);
 	return status;
+};
+
+// The full Darwin exit status of a process that is exiting, by NSID. Like the tracee statuses, it is not kept in the
+// Process: the parent's waitid(2) reads it after the process is gone (or reaped with WNOWAIT); a new process taking
+// the pid forgets it.
+static std::mutex exitStatusLock;
+static std::unordered_map<DarlingServer::Process::NSID, int> exitStatuses;
+
+void DarlingServer::Process::noteExitStatus(NSID nsid, int status) {
+	std::unique_lock lock(exitStatusLock);
+	exitStatuses[nsid] = status;
+};
+
+std::optional<int> DarlingServer::Process::exitStatus(NSID nsid) {
+	std::unique_lock lock(exitStatusLock);
+	auto entry = exitStatuses.find(nsid);
+	if (entry == exitStatuses.end()) {
+		return std::nullopt;
+	}
+	return entry->second;
+};
+
+void DarlingServer::Process::forgetExitStatus(NSID nsid) {
+	std::unique_lock lock(exitStatusLock);
+	exitStatuses.erase(nsid);
 };
 
 bool DarlingServer::Process::setTracerProcess(std::shared_ptr<Process> tracerProcess) {

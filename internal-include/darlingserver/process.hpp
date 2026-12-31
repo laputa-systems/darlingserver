@@ -393,6 +393,13 @@ namespace DarlingServer {
 		static void noteTraceeStatus(NSID nsid, const std::shared_ptr<Process>& reaper, int status);
 		/** The status noted for the process `nsid`, once, if `tracer` traced it. */
 		static std::optional<int> takeTraceeStatus(NSID nsid, const std::shared_ptr<Process>& tracer);
+		/** The full Darwin exit status `nsid` is exiting with, for its parent's waitid(2). Kept once the process is
+		 * gone, until a new process takes the pid. */
+		static void noteExitStatus(NSID nsid, int status);
+		/** The full exit status noted for `nsid`, if any. */
+		static std::optional<int> exitStatus(NSID nsid);
+		/** A new process takes `nsid`: forget any exit status its predecessor left. */
+		static void forgetExitStatus(NSID nsid);
 
 		void setClassicTraced();
 		bool classicTraced() const;

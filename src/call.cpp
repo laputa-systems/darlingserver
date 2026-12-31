@@ -1180,6 +1180,32 @@ void DarlingServer::Call::TakeTraceeStatus::processCall() {
 	_sendReply(0, status.has_value(), status.value_or(0));
 };
 
+void DarlingServer::Call::SetExitStatus::processCall() {
+	int code = 0;
+
+	if (auto thread = _thread.lock()) {
+		if (auto process = thread->process(); process && process->nsid() > 0) {
+			Process::noteExitStatus(process->nsid(), _body.exit_status);
+		} else {
+			code = -ESRCH;
+		}
+	} else {
+		code = -ESRCH;
+	}
+
+	_sendReply(code);
+};
+
+void DarlingServer::Call::GetExitStatus::processCall() {
+	std::optional<int> status;
+
+	if (auto thread = _thread.lock(); thread && thread->process() && _body.pid > 0) {
+		status = Process::exitStatus(_body.pid);
+	}
+
+	_sendReply(0, status.has_value(), status.value_or(0));
+};
+
 void DarlingServer::Call::SignalsReported::processCall() {
 	bool reported = false;
 

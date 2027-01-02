@@ -204,10 +204,12 @@ namespace DarlingServer {
 		bool _classicTraced = false;
 		bool _classicStopped = false;
 		int _classicResumeSignal = 0;
-		// the address of libsystem_kernel's signals-reported flag in this process, 0 until it registers one, and the
-		// lock that serializes publishing the flag so the last writer always publishes the current answer
+		// the address of libsystem_kernel's signals-reported flag in this process, 0 until it registers one, the
+		// lock that serializes publishing the flag so the last writer always publishes the current answer, and the
+		// value last written there (-1 before the first write or after an exec replaced the image)
 		uintptr_t _signalReportingFlagAddress = 0;
 		std::mutex _signalReportingLock;
+		int _signalReportingPublished = -1;
 		std::string _executablePath;
 		std::array<uint8_t, 16> _executableUuid = {};
 		uint32_t _executablePlatform = 0;

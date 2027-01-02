@@ -343,7 +343,12 @@ bool DarlingServer::Process::signalsReported() const {
 int DarlingServer::Process::setSignalReportingFlagAddress(uintptr_t address) {
 	{
 		std::unique_lock lock(_rwlock);
+		if (_signalReportingFlagAddress == address) {
+			// already registered (a new thread of the same image); nothing to write
+			return 0;
+		}
 		_signalReportingFlagAddress = address;
+		_signalReportingPublished = -1;
 	}
 	return publishSignalReporting();
 };
@@ -353,20 +358,27 @@ int DarlingServer::Process::publishSignalReporting() {
 	std::unique_lock publishLock(_signalReportingLock);
 	uintptr_t address = 0;
 	bool reported = true;
+	int published = -1;
 	{
 		std::shared_lock lock(_rwlock);
 		address = _signalReportingFlagAddress;
 		reported = signalsReportedLocked();
+		published = _signalReportingPublished;
 	}
 	if (address == 0) {
 		// not registered yet (or a client from before the call)
 		return 0;
 	}
 	uint8_t flag = reported ? 1 : 0;
+	if (published == (int) flag) {
+		return 0;
+	}
 	int code = 0;
 	if (!writeMemory(address, &flag, sizeof(flag), &code)) {
 		return -code;
 	}
+	std::unique_lock lock(_rwlock);
+	_signalReportingPublished = flag;
 	return 0;
 };
 
@@ -571,6 +583,11 @@ void DarlingServer::Process::notifyCheckin(Architecture architecture, bool isFor
 
 		// update the process architecture
 		_architecture = architecture;
+
+		// the new image has its own libsystem_kernel data: its flag byte starts as 1 and the new image registers
+		// the address again (set_signal_reporting_flag) when its libpthread starts
+		_signalReportingFlagAddress = 0;
+		_signalReportingPublished = -1;
 
 		// the old `/proc/<pid>/maps` and smaps descriptors refer to the address space that the exec replaced
 		_closeMapsDescriptor();

@@ -2140,7 +2140,7 @@ for call in calls:
 		# a signal delivered while this call waits for its reply interrupts the call; the handler asks the server to
 		# process the signal (its sigexc.c), so the thread is marked as being inside such a call for the duration
 		# (dserver_rpc_interruptible_enter/-leave in the client's hooks). the cleanup runs on every return path
-		library_source.write("\t__attribute__((cleanup(dserver_rpc_interruptible_leave))) int dserver_rpc_interruptible_slot = dserver_rpc_interruptible_enter(server_socket);\n\n")
+		library_source.write("\t__attribute__((cleanup(__dserver_rpc_interruptible_leave))) int dserver_rpc_interruptible_slot = __dserver_rpc_interruptible_enter(server_socket);\n\n")
 
 	# define the RPC call wrapper function
 	library_source.write(textwrap.indent(textwrap.dedent("""\

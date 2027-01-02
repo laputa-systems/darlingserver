@@ -354,30 +354,23 @@ int DarlingServer::Process::setSignalReportingFlagAddress(uintptr_t address) {
 };
 
 int DarlingServer::Process::publishSignalReporting() {
-	// serialized so that concurrent answer changes cannot leave an older one written last
+	// serialized so that concurrent answer changes cannot leave an older one written last; the shared lock is held
+	// across the write so an exec (notifyCheckin) cannot replace the image and its address in between
 	std::unique_lock publishLock(_signalReportingLock);
-	uintptr_t address = 0;
-	bool reported = true;
-	int published = -1;
-	{
-		std::shared_lock lock(_rwlock);
-		address = _signalReportingFlagAddress;
-		reported = signalsReportedLocked();
-		published = _signalReportingPublished;
-	}
+	std::shared_lock lock(_rwlock);
+	uintptr_t address = _signalReportingFlagAddress;
 	if (address == 0) {
 		// not registered yet (or a client from before the call)
 		return 0;
 	}
-	uint8_t flag = reported ? 1 : 0;
-	if (published == (int) flag) {
+	uint8_t flag = signalsReportedLocked() ? 1 : 0;
+	if (_signalReportingPublished == (int) flag) {
 		return 0;
 	}
 	int code = 0;
 	if (!writeMemory(address, &flag, sizeof(flag), &code)) {
 		return -code;
 	}
-	std::unique_lock lock(_rwlock);
 	_signalReportingPublished = flag;
 	return 0;
 };

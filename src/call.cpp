@@ -1904,6 +1904,22 @@ void DarlingServer::Call::Sigprocess::processCall() {
 	_sendReply(code, newBSDSignal);
 };
 
+void DarlingServer::Call::SetSignalReportingFlag::processCall() {
+	int code = 0;
+
+	if (auto thread = _thread.lock()) {
+		if (auto process = thread->process()) {
+			code = process->setSignalReportingFlagAddress((uintptr_t) _body.address);
+		} else {
+			code = -ESRCH;
+		}
+	} else {
+		code = -ESRCH;
+	}
+
+	_sendReply(code);
+};
+
 void DarlingServer::Call::TaskIs64Bit::processCall() {
 	int code = 0;
 	bool is64Bit = false;
@@ -2146,6 +2162,7 @@ void DarlingServer::Call::PtraceSigexc::processCall() {
 		if (code == 0) {
 			dtape_task_set_sigexc_enabled(process->_dtapeTask, _body.enabled);
 			dtape_task_try_resume(process->_dtapeTask);
+			process->publishSignalReporting();
 		}
 	} else {
 		// not negated because this isn't an internal error

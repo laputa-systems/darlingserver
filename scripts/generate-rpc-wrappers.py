@@ -1399,6 +1399,15 @@ calls = [
 		('known', 'bool'),
 		('status', 'int32_t'),
 	]),
+
+	# the address of a one-byte flag in the calling process's memory that darlingserver maintains: 1 while the
+	# process's signals are reported to the server (a debugger or a tracer receives them), 0 otherwise. libsystem_kernel
+	# delivers ordinary signals without the server RPCs while it is 0 (sigexc.c), so no signal pays the server's reply
+	# latency at the time it is delivered. the value is 1 until the server says otherwise. appended so existing call
+	# numbers stay stable
+	('set_signal_reporting_flag', [
+		('address', 'uint64_t'),
+	], []),
 ]
 
 ALLOWED_PRIVATE_TYPES = [
@@ -2126,6 +2135,12 @@ for call in calls:
 		library_source.write(tmp)
 	public_header.write(");\n\n")
 	library_source.write(") {\n")
+
+	if (flags & ALLOW_INTERRUPTIONS) != 0:
+		# a signal delivered while this call waits for its reply interrupts the call; the handler asks the server to
+		# process the signal (its sigexc.c), so the thread is marked as being inside such a call for the duration
+		# (dserver_rpc_interruptible_enter/-leave in the client's hooks). the cleanup runs on every return path
+		library_source.write("\t__attribute__((cleanup(dserver_rpc_interruptible_leave))) int dserver_rpc_interruptible_slot = dserver_rpc_interruptible_enter(server_socket);\n\n")
 
 	# define the RPC call wrapper function
 	library_source.write(textwrap.indent(textwrap.dedent("""\

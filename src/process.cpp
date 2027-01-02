@@ -331,9 +331,43 @@ bool DarlingServer::Process::stoppedAtStart() const {
 	return _stoppedAtStart;
 };
 
+bool DarlingServer::Process::signalsReportedLocked() const {
+	return _dtapeTask && (dtape_task_sigexc_enabled(_dtapeTask) || (_classicTraced && !_tracerProcess.expired()));
+};
+
 bool DarlingServer::Process::signalsReported() const {
 	std::shared_lock lock(_rwlock);
-	return _dtapeTask && (dtape_task_sigexc_enabled(_dtapeTask) || (_classicTraced && !_tracerProcess.expired()));
+	return signalsReportedLocked();
+};
+
+int DarlingServer::Process::setSignalReportingFlagAddress(uintptr_t address) {
+	{
+		std::unique_lock lock(_rwlock);
+		_signalReportingFlagAddress = address;
+	}
+	return publishSignalReporting();
+};
+
+int DarlingServer::Process::publishSignalReporting() {
+	// serialized so that concurrent answer changes cannot leave an older one written last
+	std::unique_lock publishLock(_signalReportingLock);
+	uintptr_t address = 0;
+	bool reported = true;
+	{
+		std::shared_lock lock(_rwlock);
+		address = _signalReportingFlagAddress;
+		reported = signalsReportedLocked();
+	}
+	if (address == 0) {
+		// not registered yet (or a client from before the call)
+		return 0;
+	}
+	uint8_t flag = reported ? 1 : 0;
+	int code = 0;
+	if (!writeMemory(address, &flag, sizeof(flag), &code)) {
+		return -code;
+	}
+	return 0;
 };
 
 void DarlingServer::Process::setStoppedAtStart(bool stoppedAtStart) {
@@ -1556,23 +1590,30 @@ void DarlingServer::Process::forgetExitStatus(NSID nsid) {
 };
 
 bool DarlingServer::Process::setTracerProcess(std::shared_ptr<Process> tracerProcess) {
-	std::unique_lock lock(_rwlock);
-	if (!_tracerProcess.expired()) {
-		return false;
-	}
-	_tracerProcess = tracerProcess;
+	{
+		std::unique_lock lock(_rwlock);
+		if (!_tracerProcess.expired()) {
+			return false;
+		}
+		_tracerProcess = tracerProcess;
 
-	std::unique_lock statusLock(traceeStatusLock);
-	for (auto entry = traceeStatuses.begin(); entry != traceeStatuses.end();) {
-		entry = entry->second.tracer.expired() ? traceeStatuses.erase(entry) : std::next(entry);
+		std::unique_lock statusLock(traceeStatusLock);
+		for (auto entry = traceeStatuses.begin(); entry != traceeStatuses.end();) {
+			entry = entry->second.tracer.expired() ? traceeStatuses.erase(entry) : std::next(entry);
+		}
+		traceeStatuses.insert_or_assign(_nspid, TraceeStatus { tracerProcess, std::nullopt });
 	}
-	traceeStatuses.insert_or_assign(_nspid, TraceeStatus { tracerProcess, std::nullopt });
+	publishSignalReporting();
 	return true;
 };
 
 void DarlingServer::Process::setClassicTraced() {
-	std::unique_lock lock(_rwlock);
-	_classicTraced = true;
+	{
+		std::unique_lock lock(_rwlock);
+		_classicTraced = true;
+	}
+	// classic tracing reports every signal to the tracer
+	publishSignalReporting();
 };
 
 bool DarlingServer::Process::classicTraced() const {
@@ -1652,19 +1693,25 @@ int DarlingServer::Process::resumeClassicStop(int bsdSignal, bool detach) {
 	dtape_task_classic_clear_report(task);
 	lock.unlock();
 	dtape_task_classic_unsuspend(task);
+	if (detach) {
+		publishSignalReporting();
+	}
 	return 0;
 };
 
 bool DarlingServer::Process::clearTracerProcess(std::shared_ptr<Process> tracerProcess) {
-	std::unique_lock lock(_rwlock);
-	auto current = _tracerProcess.lock();
-	if (current && current != tracerProcess) {
-		return false;
-	}
-	_tracerProcess.reset();
+	{
+		std::unique_lock lock(_rwlock);
+		auto current = _tracerProcess.lock();
+		if (current && current != tracerProcess) {
+			return false;
+		}
+		_tracerProcess.reset();
 
-	std::unique_lock statusLock(traceeStatusLock);
-	traceeStatuses.erase(_nspid);
+		std::unique_lock statusLock(traceeStatusLock);
+		traceeStatuses.erase(_nspid);
+	}
+	publishSignalReporting();
 	return true;
 };
 

@@ -204,6 +204,10 @@ namespace DarlingServer {
 		bool _classicTraced = false;
 		bool _classicStopped = false;
 		int _classicResumeSignal = 0;
+		// the address of libsystem_kernel's signals-reported flag in this process, 0 until it registers one, and the
+		// lock that serializes publishing the flag so the last writer always publishes the current answer
+		uintptr_t _signalReportingFlagAddress = 0;
+		std::mutex _signalReportingLock;
 		std::string _executablePath;
 		std::array<uint8_t, 16> _executableUuid = {};
 		uint32_t _executablePlatform = 0;
@@ -227,6 +231,8 @@ namespace DarlingServer {
 		friend struct ::DTapeHooks;
 
 		bool _readOrWriteMemory(bool isWrite, uintptr_t remoteAddress, void* localBuffer, size_t length, int* errorCode) const;
+		// signalsReported() for callers that already hold _rwlock
+		bool signalsReportedLocked() const;
 
 		void _notifyListeningKqchannels(uint32_t event, int64_t data);
 		int _exitWaitStatus() const;
@@ -424,6 +430,15 @@ namespace DarlingServer {
 		 * Whether signals sent to the process are reported to a debugger as exceptions.
 		 */
 		bool signalsReported() const;
+		/**
+		 * Records the address of the flag libsystem_kernel keeps in this process's memory for signalsReported()
+		 * (the set_signal_reporting_flag call) and publishes its current value there.
+		 */
+		int setSignalReportingFlagAddress(uintptr_t address);
+		/**
+		 * Writes signalsReported() into the process's flag, if it registered one. Called whenever the answer changes.
+		 */
+		int publishSignalReporting();
 
 		/**
 		 * The process's (guest) user ID, as the process itself set it.

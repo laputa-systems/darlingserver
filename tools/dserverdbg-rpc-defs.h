@@ -106,6 +106,17 @@ static void dserver_rpc_hooks_atomic_end(dserver_rpc_hooks_atomic_save_t* atomic
 
 #define dserver_rpc_hooks_get_interrupt_status() (-EINTR)
 
+// the generated wrappers mark the calls a signal may interrupt for libsystem_kernel's sigexc_handler
+// (dserver-rpc-state.h); dserverdbg has no such handler, so nothing reads it
+static inline int __dserver_rpc_interruptible_enter(int socket) {
+	(void) socket;
+	return 0;
+};
+
+static inline void __dserver_rpc_interruptible_leave(int* slot) {
+	(void) slot;
+};
+
 static void dserver_rpc_hooks_push_reply(int socket, const dserver_rpc_hooks_msghdr_t* reply, size_t size) {
 	// we shouldn't need to push any replies in dserverdbg
 	abort();

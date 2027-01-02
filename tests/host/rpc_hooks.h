@@ -51,4 +51,9 @@ static void dserver_rpc_hooks_atomic_end(int* s) { (void)s; }
 static int dserver_rpc_hooks_get_interrupt_status(void) { return -4; }
 static void dserver_rpc_hooks_push_reply(int socket, const struct msghdr* m, size_t size) { (void)socket; (void)m; (void)size; }
 
+// the generated wrappers mark the calls a signal may interrupt for libsystem_kernel's sigexc_handler
+// (dserver-rpc-state.h in darling-xnu); this test has no such handler
+static int __dserver_rpc_interruptible_enter(int socket) { (void)socket; return 0; }
+static void __dserver_rpc_interruptible_leave(int* slot) { (void)slot; }
+
 #endif
